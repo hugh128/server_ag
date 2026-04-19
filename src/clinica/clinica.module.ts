@@ -8,11 +8,12 @@ import { HorarioDisponible } from 'src/horarios_disponibles/entities/horarios_di
 import { Cita } from 'src/citas/entities/cita.entity';
 import { Conversacion } from 'src/conversaciones/entities/conversacione.entity';
 import { Faq } from 'src/faq/entities/faq.entity';
+import { SolicitudCambio } from 'src/solicitudes-cambio/entities/solicitud-cambio.entity';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([
-      Doctor, Paciente, HorarioDisponible, Cita, Conversacion, Faq,
+      Doctor, Paciente, HorarioDisponible, Cita, Conversacion, Faq, SolicitudCambio,
     ]),
   ],
   controllers: [ClinicaController],

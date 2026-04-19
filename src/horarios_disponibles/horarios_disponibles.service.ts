@@ -1,26 +1,24 @@
 import { Injectable } from '@nestjs/common';
-import { CreateHorarioDisponibleDto } from './dto/create-horarios_disponible.dto';
-import { UpdateHorarioDisponibleDto } from './dto/update-horarios_disponible.dto';
+import { InjectRepository } from '@nestjs/typeorm';
+import { HorarioDisponible } from './entities/horarios_disponible.entity';
+import { MoreThanOrEqual, Repository } from 'typeorm';
 
 @Injectable()
 export class HorariosDisponiblesService {
-  create(createHorarioDisponibleDto: CreateHorarioDisponibleDto) {
-    return 'This action adds a new horariosDisponible';
-  }
+  constructor(
+    @InjectRepository(HorarioDisponible)
+    private repo: Repository<HorarioDisponible>,
+  ) {}
 
-  findAll() {
-    return `This action returns all horariosDisponibles`;
-  }
-
-  findOne(id: number) {
-    return `This action returns a #${id} horariosDisponible`;
-  }
-
-  update(id: number, updateHorarioDisponibleDto: UpdateHorarioDisponibleDto) {
-    return `This action updates a #${id} horariosDisponible`;
-  }
-
-  remove(id: number) {
-    return `This action removes a #${id} horariosDisponible`;
+  findDisponibles(doctorId: string) {
+    return this.repo.find({
+      where: {
+        doctorId,
+        disponible: true,
+        fechaHora:  MoreThanOrEqual(new Date()),
+      },
+      order: { fechaHora: 'ASC' },
+      take:  20,
+    })
   }
 }

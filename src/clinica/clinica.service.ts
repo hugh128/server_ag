@@ -1,7 +1,6 @@
-// src/clinica/clinica.service.ts
 import { Injectable, Logger } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
-import { Repository } from 'typeorm'
+import { MoreThanOrEqual, Repository } from 'typeorm'
 import Anthropic from '@anthropic-ai/sdk'
 
 import { Doctor } from '../doctores/entities/doctore.entity'
@@ -11,6 +10,7 @@ import { Cita } from '../citas/entities/cita.entity'
 import { Conversacion } from '../conversaciones/entities/conversacione.entity'
 import { Faq } from '../faq/entities/faq.entity'
 import { BASE_SYSTEM_PROMPT } from './clinica.constants'
+import { SolicitudCambio } from 'src/solicitudes-cambio/entities/solicitud-cambio.entity'
 
 @Injectable()
 export class ClinicaService {
@@ -38,7 +38,18 @@ export class ClinicaService {
 
     @InjectRepository(Faq)
     private faqRepo: Repository<Faq>,
+
+    @InjectRepository(SolicitudCambio)
+    private solicitudesRepo: Repository<SolicitudCambio>,
   ) {}
+
+  // Funciones helpers
+
+  private esUuidValido(valor: string): boolean {
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    return uuidRegex.test(valor)
+  }
 
   // ─────────────────────────────────────────────
   // MÉTODO PRINCIPAL — llamado desde WhatsappService
@@ -50,32 +61,58 @@ export class ClinicaService {
       this.buildSystemPrompt(telefono),
     ])
 
-    const response = await this.anthropic.messages.create({
-      model:      'openrouter/free',
-      max_tokens: 1000,
-      system:     systemPrompt,
-      messages:   [
-        ...historial,
-        { role: 'user', content: mensajeUsuario },
-      ],
-    })
+    this.logger.log(`System prompt length: ${systemPrompt.length} chars`)
+    this.logger.log(`Historial: ${historial.length} mensajes`)
 
-    const respuestaCompleta = response.content[0].type === 'text'
-      ? response.content[0].text
-      : ''
+    let response: Anthropic.Message
 
-    // Detectar y ejecutar acción si el modelo la incluyó
+    try {
+      response = await this.anthropic.messages.create({
+        model:      'claude-haiku-4-5-20251001',
+        max_tokens: 1000,
+        system:     systemPrompt,
+        messages:   [
+          ...historial,
+          { role: 'user', content: mensajeUsuario },
+        ],
+      })
+    } catch (err) {
+      this.logger.error('Error llamando a Anthropic API:', err)
+      throw err
+    }
+
+    this.logger.log(`Response stop_reason: ${response.stop_reason}`)
+    this.logger.log(`Content blocks: ${response.content.length}`)
+
+    // Extraer texto de forma segura
+    const respuestaCompleta = response.content
+      .filter(block => block.type === 'text')
+      .map(block => block.text)
+      .join('')
+
+    this.logger.log(`Respuesta raw (primeros 200 chars): ${respuestaCompleta.slice(0, 200)}`)
+
+    if (!respuestaCompleta.trim()) {
+      this.logger.error('Claude devolvió una respuesta vacía')
+      this.logger.error('Response completa:', JSON.stringify(response))
+      throw new Error('Respuesta vacía de Claude')
+    }
+
+    // Detectar y ejecutar acción
     const accion = this.extraerAccion(respuestaCompleta)
     if (accion) {
       await this.ejecutarAccion(accion, telefono)
     }
 
-    // Limpiar el bloque <ACTION> antes de enviar al paciente
+    // Limpiar bloque ACTION
     const mensajeLimpio = respuestaCompleta
       .replace(/<ACTION>[\s\S]*?<\/ACTION>/g, '')
       .trim()
 
-    await this.guardarMensaje(telefono, mensajeUsuario, mensajeLimpio)
+    // Solo guardar si hay contenido real
+    if (mensajeLimpio) {
+      await this.guardarMensaje(telefono, mensajeUsuario, mensajeLimpio)
+    }
 
     return mensajeLimpio
   }
@@ -85,58 +122,122 @@ export class ClinicaService {
   // ─────────────────────────────────────────────
 
   private async buildSystemPrompt(telefono: string): Promise<string> {
+    const [doctores, faqs, disponibilidad] = await Promise.all([
+      this.doctoresRepo.find({ where: { activo: true }, order: { nombre: 'ASC' } }),
+      this.faqRepo.find({ where: { activo: true }, order: { categoria: 'ASC', orden: 'ASC' } }),
+      this.getDisponibilidadProximos5Dias(),
+    ])
 
-    // 1. Doctores activos
-    const doctores = await this.doctoresRepo.find({
-      where: { activo: true },
-      order: { nombre: 'ASC' },
-    })
     const doctoresTexto = doctores.length > 0
       ? doctores.map(d =>
           `- Dr. ${d.nombre} (${d.especialidad}), ` +
           `citas de ${d.duracionCitaMin} min, id: ${d.id}`
         ).join('\n')
-      : 'No hay doctores disponibles en este momento.'
+      : 'No hay doctores disponibles.'
 
-    // 2. FAQ activas agrupadas por categoría
-    const faqs = await this.faqRepo.find({
-      where: { activo: true },
-      order: { categoria: 'ASC', orden: 'ASC' },
-    })
-    const faqTexto = this.formatearFaqs(faqs)
-
-    // 3. Citas próximas del paciente (si existe)
-    let citasTexto = 'El paciente no tiene citas próximas agendadas.'
-    const paciente = await this.pacientesRepo.findOne({
-      where: { telefono },
-    })
-
-    if (paciente) {
-      const ahora = new Date()
-      const citas = await this.citasRepo.find({
-        where: {
-          pacienteId: paciente.id,
-          estado:     'confirmada',
-        },
-        relations: ['doctor', 'horario'],
-        order:     { creadoEn: 'ASC' },
-        take:      3,
-      })
-
-      const citasFuturas = citas.filter(c => c.horario?.fechaHora > ahora)
-
-      if (citasFuturas.length > 0) {
-        citasTexto = citasFuturas.map(c =>
-          `- ${c.horario.fechaHora.toLocaleString('es-GT')} ` +
-          `con Dr. ${c.doctor.nombre} — motivo: ${c.motivo ?? 'no especificado'}`
-        ).join('\n')
-      }
-    }
+    const faqTexto        = this.formatearFaqs(faqs)
+    const citasTexto      = await this.getCitasPaciente(telefono)
+    const esPrimerContacto = await this.esPrimerContacto(telefono)
+    const dentroHorario   = this.estaDentroDeHorario()
 
     return BASE_SYSTEM_PROMPT
-      .replace('{{DOCTORES_DISPONIBLES}}', doctoresTexto)
-      .replace('{{CITAS_PACIENTE}}',       citasTexto)
+      .replace('{{DOCTORES_DISPONIBLES}}',  doctoresTexto)
+      .replace('{{DISPONIBILIDAD}}',        disponibilidad)
+      .replace('{{CITAS_PACIENTE}}',        citasTexto)
+      .replace('{{ES_PRIMER_CONTACTO}}',    esPrimerContacto ? 'true' : 'false')
+      .replace('{{DENTRO_DE_HORARIO}}',     dentroHorario ? 'true' : 'false')
       .replace('{{FAQ}}',                  faqTexto)
+  }
+
+  private async getDisponibilidadProximos5Dias(): Promise<string> {
+    const ahora     = new Date()
+    const en5Dias   = new Date(ahora.getTime() + 5 * 24 * 60 * 60 * 1000)
+
+    const horarios = await this.horariosRepo.find({
+      where: {
+        disponible: true,
+        fechaHora:  MoreThanOrEqual(ahora),
+      },
+      relations: ['doctor'],
+      order:     { fechaHora: 'ASC' },
+    })
+
+    const filtrados = horarios.filter(h => h.fechaHora <= en5Dias)
+
+    if (filtrados.length === 0) return 'No hay horarios disponibles en los próximos 5 días.'
+
+    // Agrupar por doctor y luego por día
+    const porDoctor: Record<string, Record<string, string[]>> = {}
+
+    for (const h of filtrados) {
+      const nombreDoctor = `Dr. ${h.doctor.nombre} (${h.doctor.especialidad}) — id: ${h.doctor.id}`
+      const fecha = h.fechaHora.toLocaleDateString('es-GT', {
+        weekday: 'long', day: 'numeric', month: 'long',
+      })
+      const hora = h.fechaHora.toLocaleTimeString('es-GT', {
+        hour: '2-digit', minute: '2-digit',
+      })
+
+      if (!porDoctor[nombreDoctor])            porDoctor[nombreDoctor] = {}
+      if (!porDoctor[nombreDoctor][fecha])     porDoctor[nombreDoctor][fecha] = []
+      porDoctor[nombreDoctor][fecha].push(hora)
+    }
+
+    return Object.entries(porDoctor).map(([doctor, dias]) => {
+      const diasTexto = Object.entries(dias)
+        .map(([fecha, horas]) => `  ${fecha}: ${horas.join(', ')}`)
+        .join('\n')
+      return `${doctor}\n${diasTexto}`
+    }).join('\n\n')
+  }
+
+  private async getCitasPaciente(telefono: string): Promise<string> {
+    const paciente = await this.pacientesRepo.findOne({ where: { telefono } })
+    if (!paciente) return 'El paciente no tiene citas registradas.'
+
+    const ahora = new Date()
+    const citas = await this.citasRepo.find({
+      where:     { pacienteId: paciente.id },
+      relations: ['doctor', 'horario'],
+      order:     { creadoEn: 'DESC' },
+      take:      5,
+    })
+
+    const futuras   = citas.filter(c => c.horario?.fechaHora > ahora)
+    const pasadas   = citas.filter(c => c.horario?.fechaHora <= ahora)
+
+    let texto = ''
+
+    if (futuras.length > 0) {
+      texto += 'Citas próximas:\n' + futuras.map(c =>
+        `- ${c.horario.fechaHora.toLocaleString('es-GT', { dateStyle: 'full', timeStyle: 'short' })} ` +
+        `con Dr. ${c.doctor.nombre} — estado: ${c.estado} — motivo: ${c.motivo ?? 'no especificado'} — id: ${c.id}`
+      ).join('\n')
+    }
+
+    if (pasadas.length > 0) {
+      texto += '\n\nÚltimas citas anteriores:\n' + pasadas.slice(0, 2).map(c =>
+        `- ${c.horario.fechaHora.toLocaleString('es-GT', { dateStyle: 'medium', timeStyle: 'short' })} ` +
+        `con Dr. ${c.doctor.nombre} — estado: ${c.estado}`
+      ).join('\n')
+    }
+
+    return texto || 'El paciente no tiene citas registradas.'
+  }
+
+  private async esPrimerContacto(telefono: string): Promise<boolean> {
+    const conv = await this.conversacionesRepo.findOne({ where: { telefono } })
+    return !conv || !conv.mensajes || conv.mensajes.length === 0
+  }
+
+  private estaDentroDeHorario(): boolean {
+    const ahora  = new Date()
+    const hora   = ahora.getHours()
+    const dia    = ahora.getDay() // 0=domingo, 6=sábado
+
+    if (dia === 0) return false                        // domingo cerrado
+    if (dia === 6) return hora >= 8 && hora < 12       // sábado 8-12
+    return hora >= 8 && hora < 18                      // lunes-viernes 8-18
   }
 
   private formatearFaqs(faqs: Faq[]): string {
@@ -218,12 +319,30 @@ export class ClinicaService {
   }
 
   private async ejecutarAccion(accion: any, telefono: string): Promise<void> {
-    if (accion.tipo !== 'agendar_cita') return
+    switch (accion.tipo) {
+      case 'agendar_cita':
+        await this.ejecutarAgendarCita(accion, telefono)
+        break
+      case 'solicitar_cancelacion':
+        await this.ejecutarSolicitudCambio(accion, telefono, 'cancelacion')
+        break
+      case 'solicitar_cambio':
+        await this.ejecutarSolicitudCambio(accion, telefono, 'cambio')
+        break
+      default:
+        this.logger.warn(`Tipo de acción desconocido: ${accion.tipo}`)
+    }
+  }
+
+  private async ejecutarAgendarCita(accion: any, telefono: string): Promise<void> {
+    const doctorId = accion.doctor_id as unknown
+    if (typeof doctorId !== 'string' || !this.esUuidValido(doctorId)) {
+      this.logger.error(`doctor_id inválido: "${accion.doctor_id}"`)
+      return
+    }
 
     try {
-      // 1. Buscar o crear paciente por teléfono
       let paciente = await this.pacientesRepo.findOne({ where: { telefono } })
-
       if (!paciente) {
         paciente = await this.pacientesRepo.save(
           this.pacientesRepo.create({
@@ -231,36 +350,21 @@ export class ClinicaService {
             nombre: accion.nombre_paciente ?? null,
           })
         )
-        this.logger.log(`Nuevo paciente creado: ${telefono}`)
       } else if (accion.nombre_paciente && !paciente.nombre) {
         paciente.nombre = accion.nombre_paciente
         await this.pacientesRepo.save(paciente)
       }
 
-      // 2. Buscar slot disponible para el doctor en la fecha solicitada
-      const fechaSolicitada = new Date(accion.fecha_solicitada as string | number | Date)
-      const inicioDia = new Date(fechaSolicitada)
-      inicioDia.setHours(0, 0, 0, 0)
-      const finDia = new Date(fechaSolicitada)
-      finDia.setHours(23, 59, 59, 999)
-
       const horario = await this.horariosRepo.findOne({
-        where: {
-          doctorId:   accion.doctor_id,
-          disponible: true,
-        },
+        where: { doctorId: accion.doctor_id, disponible: true },
         order: { fechaHora: 'ASC' },
       })
 
       if (!horario) {
-        this.logger.warn(
-          `Sin horario disponible para doctor ${accion.doctor_id} ` +
-          `el ${accion.fecha_solicitada}`
-        )
+        this.logger.warn(`Sin horario para doctor ${accion.doctor_id}`)
         return
       }
 
-      // 3. Crear la cita
       await this.citasRepo.save(
         this.citasRepo.create({
           pacienteId: paciente.id,
@@ -271,14 +375,34 @@ export class ClinicaService {
         })
       )
 
-      // 4. Marcar el slot como ocupado
       horario.disponible = false
       await this.horariosRepo.save(horario)
-
       this.logger.log(`Cita agendada para ${telefono}`)
 
     } catch (err) {
-      this.logger.error('Error en ejecutarAccion:', err)
+      this.logger.error('Error agendando cita:', err)
     }
   }
+
+  private async ejecutarSolicitudCambio(
+    accion:   any,
+    telefono: string,
+    tipo:     'cancelacion' | 'cambio',
+  ): Promise<void> {
+    try {
+      await this.solicitudesRepo.save(
+        this.solicitudesRepo.create({
+          citaId:   accion.cita_id ?? null,
+          telefono,
+          tipo,
+          detalle:  accion.detalle ?? null,
+          estado:   'pendiente',
+        })
+      )
+      this.logger.log(`Solicitud de ${tipo} registrada para ${telefono}`)
+    } catch (err) {
+      this.logger.error(`Error registrando solicitud de ${tipo}:`, err)
+    }
+  }
+
 }

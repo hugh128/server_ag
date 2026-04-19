@@ -12,6 +12,9 @@ import { PacientesModule } from './pacientes/pacientes.module';
 import { ClinicaModule } from './clinica/clinica.module';
 import { WhatsappModule } from './whatsapp/whatsapp.module';
 import { MetricasModule } from './metricas/metricas.module';
+import { SolicitudesCambioModule } from './solicitudes-cambio/solicitudes-cambio.module';
+import { ScheduleModule } from '@nestjs/schedule';
+import { RecordatoriosModule } from './recordatorios/recordatorios.module';
 
 @Module({
   imports: [
@@ -36,6 +39,8 @@ import { MetricasModule } from './metricas/metricas.module';
       inject: [ConfigService],
     }),
 
+    ScheduleModule.forRoot(),
+
     DoctoresModule,
 
     CitasModule,
@@ -53,6 +58,10 @@ import { MetricasModule } from './metricas/metricas.module';
     WhatsappModule,
 
     MetricasModule,
+
+    SolicitudesCambioModule,
+
+    RecordatoriosModule,
 
   ],
   controllers: [AppController],

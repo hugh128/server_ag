@@ -16,35 +16,54 @@ export class WhatsappService {
   ) {}
 
   async procesarEvento(body: any) {
-    // Validar que sea un evento de mensaje de WhatsApp
     const entry   = body?.entry?.[0]
     const changes = entry?.changes?.[0]
     if (changes?.field !== 'messages') return
 
-    const mensaje = changes.value?.messages?.[0]
+    const mensaje = changes.value?.messages?.[0] as {
+      from?: string
+      text?: { body?: string }
+      id?: string
+      type?: string
+    }
     if (!mensaje || mensaje.type !== 'text') return
 
-    const telefono = mensaje.from as string       // ej: "50230012345"
-    const texto    = mensaje.text.body as string
-    const msgId    = mensaje.id as string
+    const telefono = mensaje.from
+    const texto    = mensaje.text?.body
+    const msgId    = mensaje.id
+
+    if (
+      typeof telefono !== 'string' ||
+      typeof texto !== 'string' ||
+      typeof msgId !== 'string' ||
+      !texto.trim()
+    ) return
 
     this.logger.log(`Mensaje de ${telefono}: ${texto}`)
 
-    // Marcar como leído
     await this.marcarLeido(msgId)
 
-    // Mostrar "escribiendo..." mientras se procesa
-    await this.enviarEstado(telefono, 'typing_on')
-
     try {
-      // Procesar con la IA (ver clinica.service.ts del prompt anterior)
       const respuesta = await this.clinica.procesarMensaje(telefono, texto)
+
+      // Validar que la respuesta no esté vacía antes de enviar
+      if (!respuesta?.trim()) {
+        this.logger.error('La respuesta del agente está vacía')
+        await this.enviarMensaje(
+          telefono,
+          'Disculpá, no pude generar una respuesta. ' +
+          'Por favor intentá de nuevo o llamá al 2345-6789.'
+        )
+        return
+      }
+
       await this.enviarMensaje(telefono, respuesta)
+
     } catch (err) {
       this.logger.error('Error procesando mensaje:', err)
       await this.enviarMensaje(
         telefono,
-        'Disculpá, tuve un problema procesando tu mensaje. ' +
+        'Disculpa, tuve un problema procesando tu mensaje. ' +
         'Por favor comunicate al 2345-6789.'
       )
     }

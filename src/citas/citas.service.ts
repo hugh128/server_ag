@@ -64,4 +64,39 @@ export class CitasService {
     await this.citasRepo.save(cita)
     return { ok: true }
   }
+
+  async editarCita(id: string, campos: {
+    doctorId?:  string
+    horarioId?: string
+    motivo?:    string
+    estado?:    string
+  }) {
+    const cita = await this.citasRepo.findOne({
+      where: { id }, relations: ['horario'],
+    })
+    if (!cita) throw new NotFoundException('Cita no encontrada')
+
+    // Si cambia el horario, liberar el anterior y ocupar el nuevo
+    if (campos.horarioId && campos.horarioId !== cita.horarioId) {
+      if (cita.horario) {
+        cita.horario.disponible = true
+        await this.horariosRepo.save(cita.horario)
+      }
+      const nuevoHorario = await this.horariosRepo.findOne({
+        where: { id: campos.horarioId },
+      })
+      if (nuevoHorario) {
+        nuevoHorario.disponible = false
+        await this.horariosRepo.save(nuevoHorario)
+      }
+    }
+
+    if (campos.doctorId)  cita.doctorId  = campos.doctorId
+    if (campos.horarioId) cita.horarioId = campos.horarioId
+    if (campos.motivo)    cita.motivo    = campos.motivo
+    if (campos.estado)    cita.estado    = campos.estado as any
+
+    await this.citasRepo.save(cita)
+    return { ok: true }
+  }
 }

@@ -8,5 +8,6 @@ import { ClinicaModule } from 'src/clinica/clinica.module';
   imports: [HttpModule, ClinicaModule],
   controllers: [WhatsappController],
   providers: [WhatsappService],
+  exports: [WhatsappService],
 })
 export class WhatsappModule {}
