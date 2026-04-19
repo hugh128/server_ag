@@ -3,6 +3,12 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { DoctoresModule } from './doctores/doctores.module';
+import { CitasModule } from './citas/citas.module';
+import { ConversacionesModule } from './conversaciones/conversaciones.module';
+import { FaqModule } from './faq/faq.module';
+import { HorariosDisponiblesModule } from './horarios_disponibles/horarios_disponibles.module';
+import { PacientesModule } from './pacientes/pacientes.module';
 
 @Module({
   imports: [
@@ -26,6 +32,18 @@ import { TypeOrmModule } from '@nestjs/typeorm';
       }),
       inject: [ConfigService],
     }),
+
+    DoctoresModule,
+
+    CitasModule,
+
+    ConversacionesModule,
+
+    FaqModule,
+
+    HorariosDisponiblesModule,
+
+    PacientesModule,
 
   ],
   controllers: [AppController],
