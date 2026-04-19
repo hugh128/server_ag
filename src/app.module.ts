@@ -9,6 +9,8 @@ import { ConversacionesModule } from './conversaciones/conversaciones.module';
 import { FaqModule } from './faq/faq.module';
 import { HorariosDisponiblesModule } from './horarios_disponibles/horarios_disponibles.module';
 import { PacientesModule } from './pacientes/pacientes.module';
+import { ClinicaModule } from './clinica/clinica.module';
+import { WhatsappModule } from './whatsapp/whatsapp.module';
 
 @Module({
   imports: [
@@ -44,6 +46,10 @@ import { PacientesModule } from './pacientes/pacientes.module';
     HorariosDisponiblesModule,
 
     PacientesModule,
+
+    ClinicaModule,
+
+    WhatsappModule,
 
   ],
   controllers: [AppController],
