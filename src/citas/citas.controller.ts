@@ -1,34 +1,17 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
-import { CitasService } from './citas.service';
-import { CreateCitaDto } from './dto/create-cita.dto';
-import { UpdateCitaDto } from './dto/update-cita.dto';
+import { Controller, Get, Patch, Query, Body } from '@nestjs/common'
+import { CitasService } from './citas.service'
 
 @Controller('citas')
 export class CitasController {
   constructor(private readonly citasService: CitasService) {}
 
-  @Post()
-  create(@Body() createCitaDto: CreateCitaDto) {
-    return this.citasService.create(createCitaDto);
-  }
-
   @Get()
-  findAll() {
-    return this.citasService.findAll();
+  findAll(@Query('estado') estado?: string) {
+    return this.citasService.findAll(estado)
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.citasService.findOne(+id);
-  }
-
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() updateCitaDto: UpdateCitaDto) {
-    return this.citasService.update(+id, updateCitaDto);
-  }
-
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.citasService.remove(+id);
+  @Patch()
+  updateEstado(@Body() body: { id: string; estado: string }) {
+    return this.citasService.updateEstado(body.id, body.estado)
   }
 }

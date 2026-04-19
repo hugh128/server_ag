@@ -11,6 +11,7 @@ import { HorariosDisponiblesModule } from './horarios_disponibles/horarios_dispo
 import { PacientesModule } from './pacientes/pacientes.module';
 import { ClinicaModule } from './clinica/clinica.module';
 import { WhatsappModule } from './whatsapp/whatsapp.module';
+import { MetricasModule } from './metricas/metricas.module';
 
 @Module({
   imports: [
@@ -50,6 +51,8 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
     ClinicaModule,
 
     WhatsappModule,
+
+    MetricasModule,
 
   ],
   controllers: [AppController],

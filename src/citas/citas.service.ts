@@ -1,26 +1,67 @@
-import { Injectable } from '@nestjs/common';
-import { CreateCitaDto } from './dto/create-cita.dto';
-import { UpdateCitaDto } from './dto/update-cita.dto';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common'
+import { InjectRepository } from '@nestjs/typeorm'
+import { Repository }       from 'typeorm'
+import { Cita } from './entities/cita.entity'
+import { HorarioDisponible } from 'src/horarios_disponibles/entities/horarios_disponible.entity'
+
+const ESTADOS_VALIDOS = ['pendiente', 'confirmada', 'cancelada']
 
 @Injectable()
 export class CitasService {
-  create(createCitaDto: CreateCitaDto) {
-    return 'This action adds a new cita';
+  constructor(
+    @InjectRepository(Cita)
+    private citasRepo: Repository<Cita>,
+
+    @InjectRepository(HorarioDisponible)
+    private horariosRepo: Repository<HorarioDisponible>,
+  ) {}
+
+  async findAll(estado?: string) {
+    const query = this.citasRepo
+      .createQueryBuilder('c')
+      .leftJoinAndSelect('c.paciente', 'p')
+      .leftJoinAndSelect('c.doctor',   'd')
+      .leftJoinAndSelect('c.horario',  'h')
+      .orderBy('h.fechaHora', 'DESC')
+      .take(100)
+
+    if (estado && estado !== 'todas') {
+      query.where('c.estado = :estado', { estado })
+    }
+
+    const citas = await query.getMany()
+
+    return citas.map(c => ({
+      id:                c.id,
+      paciente_nombre:   c.paciente?.nombre   ?? 'Sin nombre',
+      paciente_telefono: c.paciente?.telefono ?? '',
+      doctor_nombre:     c.doctor?.nombre     ?? '',
+      especialidad:      c.doctor?.especialidad ?? '',
+      fecha_hora:        c.horario?.fechaHora  ?? null,
+      motivo:            c.motivo,
+      estado:            c.estado,
+      creado_en:         c.creadoEn,
+    }))
   }
 
-  findAll() {
-    return `This action returns all citas`;
-  }
+  async updateEstado(id: string, estado: string) {
+    if (!ESTADOS_VALIDOS.includes(estado)) {
+      throw new BadRequestException(`Estado inválido: ${estado}`)
+    }
 
-  findOne(id: number) {
-    return `This action returns a #${id} cita`;
-  }
+    const cita = await this.citasRepo.findOne({
+      where: { id },
+      relations: ['horario'],
+    })
+    if (!cita) throw new NotFoundException('Cita no encontrada')
 
-  update(id: number, updateCitaDto: UpdateCitaDto) {
-    return `This action updates a #${id} cita`;
-  }
+    if (estado === 'cancelada' && cita.horario) {
+      cita.horario.disponible = true
+      await this.horariosRepo.save(cita.horario)
+    }
 
-  remove(id: number) {
-    return `This action removes a #${id} cita`;
+    cita.estado = estado as any
+    await this.citasRepo.save(cita)
+    return { ok: true }
   }
 }

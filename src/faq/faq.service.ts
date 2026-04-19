@@ -1,26 +1,52 @@
-import { Injectable } from '@nestjs/common';
-import { CreateFaqDto } from './dto/create-faq.dto';
-import { UpdateFaqDto } from './dto/update-faq.dto';
+// src/faq/faq.service.ts
+import { Injectable, NotFoundException } from '@nestjs/common'
+import { InjectRepository } from '@nestjs/typeorm'
+import { Repository }       from 'typeorm'
+import { Faq } from './entities/faq.entity'
 
 @Injectable()
 export class FaqService {
-  create(createFaqDto: CreateFaqDto) {
-    return 'This action adds a new faq';
-  }
+  constructor(
+    @InjectRepository(Faq)
+    private faqRepo: Repository<Faq>,
+  ) {}
 
   findAll() {
-    return `This action returns all faq`;
+    return this.faqRepo.find({
+      order: { categoria: 'ASC', orden: 'ASC' },
+    })
   }
 
-  findOne(id: number) {
-    return `This action returns a #${id} faq`;
+  create(body: {
+    pregunta: string
+    respuesta: string
+    categoria?: string
+    orden?: number
+  }) {
+    return this.faqRepo.save(
+      this.faqRepo.create({
+        pregunta:  body.pregunta,
+        respuesta: body.respuesta,
+        categoria: body.categoria ?? 'General',
+        orden:     body.orden     ?? 0,
+      })
+    )
   }
 
-  update(id: number, updateFaqDto: UpdateFaqDto) {
-    return `This action updates a #${id} faq`;
+  async update(id: string, campos: Partial<Faq>) {
+    const faq = await this.faqRepo.findOne({ where: { id } })
+    if (!faq) throw new NotFoundException('FAQ no encontrada')
+
+    const { id: _id, ...camposSinId } = campos
+    Object.assign(faq, camposSinId)
+    await this.faqRepo.save(faq)
+    return { ok: true }
   }
 
-  remove(id: number) {
-    return `This action removes a #${id} faq`;
+  async remove(id: string) {
+    const faq = await this.faqRepo.findOne({ where: { id } })
+    if (!faq) throw new NotFoundException('FAQ no encontrada')
+    await this.faqRepo.remove(faq)
+    return { ok: true }
   }
 }

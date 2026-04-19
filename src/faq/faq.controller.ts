@@ -1,34 +1,32 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
-import { FaqService } from './faq.service';
-import { CreateFaqDto } from './dto/create-faq.dto';
-import { UpdateFaqDto } from './dto/update-faq.dto';
+import { Controller, Get, Post, Patch, Delete, Body } from '@nestjs/common'
+import { FaqService } from './faq.service'
 
 @Controller('faq')
 export class FaqController {
   constructor(private readonly faqService: FaqService) {}
 
-  @Post()
-  create(@Body() createFaqDto: CreateFaqDto) {
-    return this.faqService.create(createFaqDto);
-  }
-
   @Get()
   findAll() {
-    return this.faqService.findAll();
+    return this.faqService.findAll()
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.faqService.findOne(+id);
+  @Post()
+  create(@Body() body: {
+    pregunta: string
+    respuesta: string
+    categoria?: string
+    orden?: number
+  }) {
+    return this.faqService.create(body)
   }
 
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() updateFaqDto: UpdateFaqDto) {
-    return this.faqService.update(+id, updateFaqDto);
+  @Patch()
+  update(@Body() body: { id: string; [key: string]: any }) {
+    return this.faqService.update(body.id, body)
   }
 
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.faqService.remove(+id);
+  @Delete()
+  remove(@Body() body: { id: string }) {
+    return this.faqService.remove(body.id)
   }
 }
