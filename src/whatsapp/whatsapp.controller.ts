@@ -2,7 +2,7 @@ import { Controller, Get, Post, Body, Query, Res, HttpCode } from '@nestjs/commo
 import type { Response } from 'express'
 import { WhatsappService } from './whatsapp.service'
 
-@Controller('whatsapp')
+@Controller('webhook')
 export class WhatsappController {
 
   constructor(private readonly whatsappService: WhatsappService) {}

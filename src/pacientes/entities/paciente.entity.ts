@@ -12,6 +12,9 @@ export class Paciente {
   @Column({ nullable: true })
   nombre!: string
 
+  @Column({ nullable: true })
+  apellido!: string  // ← campo nuevo
+
   @Column({ name: 'fecha_nacimiento', type: 'date', nullable: true })
   fechaNacimiento!: Date
 

@@ -4,7 +4,6 @@ import {
 } from 'typeorm'
 import { Paciente } from '../../pacientes/entities/paciente.entity'
 import { Doctor } from '../../doctores/entities/doctore.entity'
-import { HorarioDisponible } from '../../horarios_disponibles/entities/horarios_disponible.entity'
 
 @Entity('citas')
 export class Cita {
@@ -17,8 +16,11 @@ export class Cita {
   @Column({ name: 'doctor_id' })
   doctorId!: string
 
-  @Column({ name: 'horario_id' })
+  @Column({ name: 'horario_id', nullable: true })
   horarioId!: string
+
+  @Column({ name: 'fecha_hora', type: 'timestamp', nullable: true })
+  fechaHora!: Date
 
   @Column({ nullable: true, type: 'text' })
   motivo!: string
@@ -39,8 +41,4 @@ export class Cita {
   @ManyToOne(() => Doctor, d => d.citas)
   @JoinColumn({ name: 'doctor_id' })
   doctor!: Doctor
-
-  @ManyToOne(() => HorarioDisponible)
-  @JoinColumn({ name: 'horario_id' })
-  horario!: HorarioDisponible
 }

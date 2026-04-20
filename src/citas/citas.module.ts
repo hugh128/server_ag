@@ -3,13 +3,14 @@ import { CitasService } from './citas.service';
 import { CitasController } from './citas.controller';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Cita } from './entities/cita.entity';
-import { HorarioDisponible } from 'src/horarios_disponibles/entities/horarios_disponible.entity';
+import { Doctor } from 'src/doctores/entities/doctore.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Cita, HorarioDisponible]),
+    TypeOrmModule.forFeature([Cita, Doctor]),
   ],
   controllers: [CitasController],
   providers: [CitasService],
+  exports: [CitasService],
 })
 export class CitasModule {}

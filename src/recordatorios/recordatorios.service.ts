@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common'
-import { Cron } from '@nestjs/schedule'
+import { Cron }                from '@nestjs/schedule'
 import { InjectRepository }    from '@nestjs/typeorm'
 import { Repository, Between } from 'typeorm'
 import { Cita }                from '../citas/entities/cita.entity'
@@ -16,30 +16,30 @@ export class RecordatoriosService {
     private whatsappService: WhatsappService,
   ) {}
 
-  // Corre todos los días a las 8:00 AM
   @Cron('0 8 * * *')
   async enviarRecordatorios() {
     this.logger.log('Iniciando envío de recordatorios...')
 
-    const manana      = new Date()
+    const manana    = new Date()
     manana.setDate(manana.getDate() + 1)
-    const inicioDia   = new Date(manana.setHours(0, 0, 0, 0))
-    const finDia      = new Date(manana.setHours(23, 59, 59, 999))
+    const inicioDia = new Date(manana.getFullYear(), manana.getMonth(), manana.getDate(), 0, 0, 0)
+    const finDia    = new Date(manana.getFullYear(), manana.getMonth(), manana.getDate(), 23, 59, 59)
 
     const citas = await this.citasRepo.find({
       where: {
-        estado:  'confirmada',
-        horario: { fechaHora: Between(inicioDia, finDia) },
+        estado:    'confirmada',
+        fechaHora: Between(inicioDia, finDia),  // ← directo en cita
       },
-      relations: ['paciente', 'doctor', 'horario'],
+      relations: ['paciente', 'doctor'],         // ← quitamos 'horario'
     })
 
     this.logger.log(`Encontradas ${citas.length} citas para mañana`)
 
     for (const cita of citas) {
       if (!cita.paciente?.telefono) continue
+      if (!cita.fechaHora) continue
 
-      const hora = cita.horario.fechaHora.toLocaleTimeString('es-GT', {
+      const hora = cita.fechaHora.toLocaleTimeString('es-GT', {
         hour: '2-digit', minute: '2-digit',
       })
 
@@ -55,7 +55,6 @@ export class RecordatoriosService {
       try {
         await this.whatsappService.enviarMensaje(cita.paciente.telefono, mensaje)
         this.logger.log(`Recordatorio enviado a ${cita.paciente.telefono}`)
-        // Pequeña pausa para no saturar la API de WhatsApp
         await new Promise(r => setTimeout(r, 500))
       } catch (err) {
         this.logger.error(

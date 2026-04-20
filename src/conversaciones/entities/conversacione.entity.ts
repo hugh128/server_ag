@@ -11,6 +11,9 @@ export class Conversacion {
   @Column({ type: 'jsonb', default: [] })
   mensajes!: any[]
 
+  @Column({ type: 'text', nullable: true })
+  resumenContexto!: string | null
+
   @Column({ name: 'actualizado_en', type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   actualizadoEn!: Date
 }

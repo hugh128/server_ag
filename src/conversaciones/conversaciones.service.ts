@@ -30,7 +30,7 @@ export class ConversacionesService {
           .getMany()
       : []
 
-    const mapaP = new Map(pacientes.map(p => [p.telefono, p.nombre]))
+    const mapaP = new Map(pacientes.map(p => [p.telefono, p.nombre + ' ' + p.apellido]))
 
     return conversaciones.map(c => ({
       id:              c.id,
